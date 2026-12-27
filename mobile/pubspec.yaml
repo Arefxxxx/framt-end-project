@@ -1,0 +1,26 @@
+name: daftar_workspace
+description: Native, bilingual business workspace with a local demonstration ledger.
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+  flutter: '>=3.27.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  path_provider: ^2.1.5
+  file_selector: ^1.0.3
+  shamsi_date: ^1.0.4
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn.ttf
+  assets:
+    - assets/fonts/OFL.txt
