@@ -37,6 +37,9 @@ class Input extends StatelessWidget {
   final TextEditingController controller;
   final bool requiredValue, secret, numeric, autofocus;
   final int? decimals;
+  final FormFieldValidator<String>? validate;
+  final TextInputType? keyboard;
+  final TextDirection? direction;
   final String? hint;
   final ValueChanged<String>? changed;
   final int lines;
@@ -52,6 +55,9 @@ class Input extends StatelessWidget {
     this.changed,
     this.lines = 1,
     this.autofocus = false,
+    this.validate,
+    this.keyboard,
+    this.direction,
   });
   @override
   Widget build(BuildContext c) => TextFormField(
@@ -60,9 +66,10 @@ class Input extends StatelessWidget {
         obscureText: secret,
         maxLines: secret ? 1 : lines,
         onChanged: changed,
-        keyboardType: numeric
+        textDirection: direction,
+        keyboardType: keyboard ?? (numeric
             ? const TextInputType.numberWithOptions(decimal: true)
-            : null,
+            : null),
         decoration: InputDecoration(
           labelText: label,
           helperText: hint,
@@ -79,7 +86,7 @@ class Input extends StatelessWidget {
               'Check the number and decimal places.',
               'عدد و تعداد اعشار را بررسی کنید.',
             );
-          return null;
+          return validate?.call(s);
         },
       );
 }

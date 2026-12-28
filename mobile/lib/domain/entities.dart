@@ -54,6 +54,8 @@ class Move extends LocalRecord {
   String get actor => j['actor'];
   StockFlow get flow => StockFlow.values.byName(j['flow']);
   String get supplier => j['supplier'] ?? '';
+  String get supplierId => j['supplierId'] ?? legacyPartyKey(supplier, true);
+  String get postedSite => j['siteName'] ?? site;
   String get line => j['line'] ?? '';
 }
 
@@ -100,6 +102,8 @@ class Doc extends LocalRecord {
   DocKind get kind => DocKind.values.byName(j['kind']);
   DateTime get date => DateTime.parse(j['date']);
   String get party => j['party'];
+  String get partyId => j['partyId'] ?? legacyPartyKey(party, kind == DocKind.purchase);
+  String get postedSite => j['siteName'] ?? site;
   String get site => j['site'];
   String get author => j['author'];
   String get note => j['note'];

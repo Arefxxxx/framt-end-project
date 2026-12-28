@@ -11,6 +11,8 @@ import '../catalog/catalog.dart';
 import '../insights/reports.dart';
 import 'details.dart';
 import 'entry.dart';
+import '../contacts/directory.dart';
+import 'rows.dart';
 
 class HistoryPage extends StatefulWidget {
   final DocKind kind;
@@ -48,7 +50,7 @@ class _HistoryState extends State<HistoryPage> {
     final docs = inPeriod
         .where((d) =>
             (category.isEmpty || d.category == category) &&
-            (method.isEmpty || _paidMethods(d).contains(method)))
+            (method.isEmpty || paidMethods(d).contains(method)))
         .where((d) => switch (filter) {
               'open' => !d.voided && d.due > 0,
               'receipt' => waiting(d),
@@ -312,139 +314,3 @@ class _LedgerTotals extends StatelessWidget {
       }));
 }
 
-Set<String> _paidMethods(Doc d) => d.payments
-    .where((p) =>
-        (p['amount'] as int) > 0 &&
-        (p['reversal'] ?? '') == '' &&
-        !d.payments.any((r) => r['reversal'] == p['id']))
-    .map((p) => p['method'] as String)
-    .toSet();
-
-LedgerRow documentRow(BuildContext c, Doc d) {
-  final money = c.book.actor.role != Role.inventory;
-  final ref = [d.id, if (d.external.isNotEmpty) d.external]
-      .map((s) => '\u2066$s\u2069')
-      .join(' · ');
-  final remaining = <String, int>{};
-  if (!money)
-    for (final l in d.lines.where((l) => l.physical)) {
-      final q = c.book.unreceived(d, l);
-      if (q > 0) remaining.update(l.unit, (v) => v + q, ifAbsent: () => q);
-    }
-  final methodLabels = money && d.kind == DocKind.expense
-      ? _paidMethods(d).map((m) => methods(c)[m] ?? m).join(' / ')
-      : '';
-  return LedgerRow(
-      id: d.id,
-      date: d.date,
-      dateLabel: c.date(d.date, short: true),
-      title: d.kind == DocKind.expense
-          ? d.note
-          : d.party.isEmpty
-              ? c.t('Walk-in sale', 'فروش حضوری')
-              : d.party,
-      meta: '$ref · ${c.date(d.date, short: true)}',
-      reference: ref,
-      supporting: methodLabels.isEmpty ? '—' : methodLabels,
-      extra: d.kind == DocKind.purchase
-          ? (money ? c.deliveryName(d) : d.site)
-          : d.kind == DocKind.expense
-              ? d.category
-              : d.credits.isEmpty
-                  ? '—'
-                  : digits('${d.credits.length}', c.fa),
-      status: money ? c.paymentStatus(d) : c.deliveryName(d),
-      tone: !money
-          ? 1
-          : d.voided
-              ? 0
-              : d.due > 0
-                  ? 3
-                  : 2,
-      value: money
-          ? c.money(d.total)
-          : remaining.isEmpty
-              ? digits('0', c.fa)
-              : remaining.entries
-                  .map((e) => '${c.qty(e.value)} ${e.key}')
-                  .join(' · '),
-      order: money ? d.total : null,
-      open: () => openPage(c, DocDetails(d.id)));
-}
-
-class Contacts extends StatelessWidget {
-  final bool supplier;
-  const Contacts(this.supplier, {super.key});
-  @override
-  Widget build(BuildContext c) {
-    final b = c.book, k = supplier ? DocKind.purchase : DocKind.sale;
-    final title = supplier
-        ? c.t('Suppliers', 'تأمین‌کنندگان')
-        : c.t('Customers', 'مشتریان');
-    return Detail(
-        title,
-        WorkPage(
-            title: title,
-            eyebrow: c.t('OPERATIONS / DIRECTORY', 'عملیات / مخاطبان'),
-            actions: [
-              if (b.actor.role.allows(docAbility(k)))
-                addAction(c.t('Add contact', 'افزودن مخاطب'), () async {
-                  final name =
-                      await askText(c, c.t('Contact name', 'نام مخاطب'));
-                  if (name != null && c.mounted)
-                    await runLocal(
-                        c,
-                        () => c.desk.edit(docAbility(k), (b) {
-                              nameCheck(name);
-                              require(
-                                  !b.rows('contacts').any((r) =>
-                                      r['supplier'] == supplier &&
-                                      normalize(r['name']) == normalize(name)),
-                                  'Contact already exists.',
-                                  'مخاطب تکراری است.');
-                              b
-                                  .rows('contacts')
-                                  .add({'supplier': supplier, 'name': name});
-                            }));
-                })
-            ],
-            children: [
-              LedgerList(
-                  label: title,
-                  valueLabel: c.t('Documents', 'اسناد'),
-                  rows: [
-                    for (final r in b
-                        .rows('contacts')
-                        .where((r) => r['supplier'] == supplier))
-                      LedgerRow(
-                          title: r['name'],
-                          meta: title,
-                          value: digits(
-                              '${b.visibleDocs(k).where((d) => d.party == r['name']).length}',
-                              c.fa),
-                          icon: Icons.person_outline,
-                          open: () => openPage(
-                              c,
-                              Detail(
-                                  r['name'],
-                                  WorkPage(
-                                      title: r['name'],
-                                      eyebrow: title,
-                                      children: [
-                                        LedgerList(
-                                            label: c.t('Related documents',
-                                                'اسناد مرتبط'),
-                                            valueLabel: c.t('Total', 'جمع'),
-                                            rows: [
-                                              for (final d in b
-                                                  .visibleDocs(k)
-                                                  .reversed
-                                                  .where((d) =>
-                                                      d.party == r['name']))
-                                                documentRow(c, d)
-                                            ])
-                                      ]))))
-                  ])
-            ]));
-  }
-}

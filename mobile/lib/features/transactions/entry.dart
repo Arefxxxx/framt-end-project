@@ -6,6 +6,7 @@ import '../../shared/forms.dart';
 import '../../shared/layout.dart';
 import '../../shared/period.dart';
 import '../catalog/catalog.dart';
+import '../contacts/editor.dart';
 import 'details.dart';
 import 'trade_review.dart';
 
@@ -15,6 +16,7 @@ String draftKey(Book b, DocKind k) => '${b.actor.id}/${k.name}';
 Future<void> startDocument(BuildContext c, DocKind k,
     {bool resume = false,
     String? product,
+    String? contactId,
     String? site,
     int quantity = 1000}) async {
   if (!resume &&
@@ -51,7 +53,7 @@ Future<void> startDocument(BuildContext c, DocKind k,
       k == DocKind.expense
           ? ExpenseEditor(resume: resume)
           : TradeEditor(k,
-              resume: resume, product: product, site: site, quantity: quantity),
+              resume: resume, product: product, contactId: contactId, site: site, quantity: quantity),
       withReview: k != DocKind.expense);
   if (result is String && result.isNotEmpty && c.mounted)
     await openPage(c, DocDetails(result));
@@ -67,11 +69,12 @@ class TradeEditor extends StatefulWidget {
   final DocKind kind;
   final bool resume;
   final int quantity;
-  final String? product, site;
+  final String? product, site, contactId;
   const TradeEditor(this.kind,
       {super.key,
       this.resume = false,
       this.product,
+      this.contactId,
       this.site,
       this.quantity = 1000});
   @override
@@ -91,11 +94,12 @@ class _TradeEditorState extends State<TradeEditor> with Inputs<TradeEditor> {
     final b = context.book;
     date = context.desk.now;
     site = widget.site ?? b.sites.firstOrNull ?? '';
+    party = widget.contactId ?? '';
     postKey = operation;
     final j = (b.data['drafts'] as Json)[draftKey(b, widget.kind)] as Json?;
     if (widget.resume && j != null) {
       site = j['site'];
-      party = j['party'];
+      party = j['partyId'] ?? legacyPartyKey(j['party'] ?? '', widget.kind == DocKind.purchase);
       method = j['method'];
       postKey = j['operation'];
       if (j['date'] is String) date = DateTime.parse(j['date']);
@@ -150,8 +154,7 @@ class _TradeEditorState extends State<TradeEditor> with Inputs<TradeEditor> {
             portion(e.price, e.qty, 1000) - e.discount, e.taxRate, 10000)));
     final parties = {
       if (sale) '': c.t('Walk-in customer', 'مشتری حضوری'),
-      for (final r in b.rows('contacts').where((r) => r['supplier'] == !sale))
-        r['name'] as String: r['name'] as String
+      ...b.partyOptions(!sale)
     };
     return EditFrame(
         fingerprint: (
@@ -176,7 +179,7 @@ class _TradeEditorState extends State<TradeEditor> with Inputs<TradeEditor> {
                 lines: lines,
                 sale: sale,
                 receive: receive,
-                site: site,
+                site: b.siteLabel(site),
                 method: methods(c)[method]!,
                 net: net,
                 tax: tax,
@@ -193,7 +196,8 @@ class _TradeEditorState extends State<TradeEditor> with Inputs<TradeEditor> {
                 'operation': postKey,
                 'date': stamp(date),
                 'site': site,
-                'party': party,
+                'party': b.contact(party)?.name ?? '',
+                'partyId': party,
                 'method': method,
                 'receive': receive,
                 'paid': text('paid'),
@@ -208,27 +212,8 @@ class _TradeEditorState extends State<TradeEditor> with Inputs<TradeEditor> {
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
                   onPressed: () async {
-                    final s = await askText(
-                        c,
-                        sale
-                            ? c.t('New customer', 'مشتری جدید')
-                            : c.t('New supplier', 'تأمین‌کننده جدید'));
-                    if (s == null || !c.mounted) return;
-                    final ok = await runLocal(
-                        c,
-                        () => c.desk.edit(docAbility(widget.kind), (b) {
-                              nameCheck(s);
-                              require(
-                                  !b.rows('contacts').any((r) =>
-                                      r['supplier'] == !sale &&
-                                      normalize(r['name']) == normalize(s)),
-                                  'Name already exists.',
-                                  'نام تکراری است.');
-                              b
-                                  .rows('contacts')
-                                  .add({'name': s, 'supplier': !sale});
-                            }));
-                    if (ok && mounted) setState(() => party = s);
+                    final id = await editContact(c, !sale);
+                    if (id != null && mounted) setState(() => party = id);
                   },
                   icon: const Icon(Icons.person_add_alt_outlined, size: 16),
                   label: Text(c.t('Quick add contact', 'افزودن مخاطب')))),
@@ -244,7 +229,7 @@ class _TradeEditorState extends State<TradeEditor> with Inputs<TradeEditor> {
             Pick(
                 c.t('Warehouse for physical lines', 'انبار اقلام فیزیکی'),
                 site,
-                {for (final s in b.sites) s: s},
+                b.siteOptions,
                 (v) => setState(() => site = v)),
           SectionHead(c.t('Line items', 'ردیف‌های فاکتور')),
           TradeLines(lines, edit: (i) => editLine(i), remove: removeLine),
@@ -306,16 +291,10 @@ class _TradeEditorState extends State<TradeEditor> with Inputs<TradeEditor> {
                       l.expiry == null || !day(l.expiry!).isBefore(day(date))),
                   'Use the separate receipt form for expired goods.',
                   'برای کالای منقضی از فرم دریافت جداگانه استفاده کنید.');
-            if (party != '')
-              require(
-                  b
-                      .rows('contacts')
-                      .any((r) => r['name'] == party && r['supplier'] == !sale),
-                  'Choose an existing contact.',
-                  'مخاطب موجود انتخاب کنید.');
             final doc = b.post(
                 kind: widget.kind,
-                party: party,
+                party: b.contact(party)?.name ?? '',
+                contactId: party,
                 entry: lines,
                 site: site,
                 paid: number('paid', b.precision),
@@ -435,7 +414,7 @@ class _LineEditorState extends State<LineEditor> with Inputs<LineEditor> {
                   field('lot'),
                   requiredValue: false),
               DateField(c.t('Receipt expiry', 'تاریخ انقضا'),
-                  expiry ?? c.desk.now, (v) => setState(() => expiry = v),
+                  expiry, (v) => setState(() => expiry = v),
                   future: true)
             ]
           ],

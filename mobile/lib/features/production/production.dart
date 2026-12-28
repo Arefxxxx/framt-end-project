@@ -48,7 +48,7 @@ class _ProductionState extends State<ProductionPage> {
               TextButton.icon(
                   onPressed: () async {
                     final v = await choose(c, c.t('Warehouse', 'انبار'),
-                        {for (final s in b.sites) s: s});
+                        b.siteOptions);
                     if (v != null) setState(() => location = v);
                   },
                   icon: const Icon(Icons.warehouse_outlined),
@@ -405,7 +405,7 @@ class _BatchState extends State<BatchEditor> with Inputs<BatchEditor> {
               requiredValue: actual != expected || materialVariance),
           if (p.tracked) ...[
             Input(c.t('Output lot', 'سری ساخت خروجی'), field('lot')),
-            DateField(c.t('Expiry', 'انقضا'), expiry ?? c.desk.now,
+            DateField(c.t('Expiry', 'انقضا'), expiry,
                 (v) => setState(() => expiry = v),
                 future: true)
           ]

@@ -72,6 +72,7 @@ extension StockOperations on Book {
     String reason,
     DateTime date, {
     String supplier = '',
+    String? supplierId,
     String line = '',
   }) {
     require(
@@ -110,6 +111,7 @@ extension StockOperations on Book {
       'item': product,
       'qty': qty,
       'site': site,
+      'siteName': siteLabel(site),
       'lot': key,
       'expiry': p.tracked ? expiry?.toIso8601String() : null,
       'cost': cost,
@@ -118,6 +120,7 @@ extension StockOperations on Book {
       'line': line,
       'reason': reason,
       'supplier': supplier,
+      'supplierId': supplierId ?? '',
       'actor': actor.name,
       'date': stamp(date),
       'before': before,
@@ -136,6 +139,7 @@ extension StockOperations on Book {
     DateTime? expiry,
     int? cost,
     String supplier = '',
+    String? supplierId,
     String reason = '',
     String? ref,
     String line = '',
@@ -168,6 +172,7 @@ extension StockOperations on Book {
       reason,
       date,
       supplier: supplier,
+      supplierId: supplierId ?? resolveParty(supplier, true),
       line: line,
     );
   }
@@ -222,7 +227,7 @@ extension StockOperations on Book {
     return value;
   }
 
-  void transfer(Balance src, String to, int qty, String reason, DateTime date) {
+  String transfer(Balance src, String to, int qty, String reason, DateTime date) {
     check(Ability.stock);
     nameCheck(reason);
     require(
@@ -255,9 +260,10 @@ extension StockOperations on Book {
       reason,
       date,
     );
+    return ref;
   }
 
-  void countOrIssue(
+  String countOrIssue(
     Balance src,
     int entered,
     bool count,
@@ -283,7 +289,7 @@ extension StockOperations on Book {
       'There is no difference to record.',
       'اختلافی برای ثبت وجود ندارد.',
     );
-    _move(
+    return _move(
       src.item,
       src.site,
       src.lot,
@@ -294,7 +300,7 @@ extension StockOperations on Book {
       next(count ? 'CT' : 'IS'),
       reason,
       date,
-    );
+    ).ref;
   }
 
   void setThreshold(String product, String site, int? qty) {

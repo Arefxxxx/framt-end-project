@@ -148,7 +148,7 @@ class _CalendarState extends State<_Calendar> {
 
 class DateField extends StatelessWidget {
   final String label;
-  final DateTime value;
+  final DateTime? value;
   final ValueChanged<DateTime> onChange;
   final bool future;
   const DateField(
@@ -161,11 +161,11 @@ class DateField extends StatelessWidget {
   @override
   Widget build(BuildContext c) => OutlinedButton.icon(
         onPressed: () async {
-          final d = await pickDay(c, value, future: future);
-          if (d != null) onChange(d);
+          final d = await pickDay(c, value ?? c.desk.now, future: future);
+          if (d != null && c.mounted) onChange(d);
         },
         icon: const Icon(Icons.calendar_today_outlined, size: 17),
-        label: Text('$label · ${c.date(value)}'),
+        label: Text('$label · ${value == null ? c.t('Choose date','انتخاب تاریخ') : c.date(value!)}'),
       );
 }
 

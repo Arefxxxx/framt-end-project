@@ -34,7 +34,7 @@ extension TradeOperations on Book {
       .where(
         (m) =>
             m.flow == StockFlow.receive &&
-            m.supplier == d.party &&
+            m.supplierId == d.partyId &&
             m.item == l.item &&
             unmatched(m) > 0,
       )
@@ -46,7 +46,7 @@ extension TradeOperations on Book {
           l.physical &&
           m.flow == StockFlow.receive &&
           m.item == l.item &&
-          m.supplier == d.party &&
+          m.supplierId == d.partyId &&
           qty > 0 &&
           qty <= unmatched(m) &&
           qty <= unreceived(d, l),
@@ -83,6 +83,7 @@ extension TradeOperations on Book {
       qty,
       date,
       supplier: d.party,
+      supplierId: d.partyId,
       reason: d.id,
       lot: lot,
       expiry: expiry,
@@ -107,6 +108,7 @@ extension TradeOperations on Book {
   Doc post({
     required DocKind kind,
     required String party,
+    String? contactId,
     required List<TradeLine> entry,
     required String site,
     required int paid,
@@ -123,13 +125,15 @@ extension TradeOperations on Book {
     );
     final sale = kind == DocKind.sale;
     check(sale ? Ability.sale : Ability.purchase);
+    final partyId = resolveParty(party, !sale, id: contactId);
+    final snapshot = contact(partyId)?.name ?? party.trim();
     require(
       entry.isNotEmpty,
       'Add at least one line.',
       'حداقل یک ردیف وارد کنید.',
     );
     require(
-      sale || party.trim().isNotEmpty,
+      sale || snapshot.isNotEmpty,
       'Choose a supplier.',
       'تأمین‌کننده را انتخاب کنید.',
     );
@@ -139,7 +143,7 @@ extension TradeOperations on Book {
           !docs.any(
             (d) =>
                 d.kind == kind &&
-                normalize(d.party) == normalize(party) &&
+                d.partyId == partyId &&
                 normalize(d.external) == normalize(external),
           ),
       'Supplier invoice reference already exists.',
@@ -150,7 +154,9 @@ extension TradeOperations on Book {
     final doc = Doc({
       'id': ref,
       'kind': kind.name,
-      'party': party.trim(),
+      'party': snapshot,
+      'partyId': partyId,
+      'siteName': siteLabel(site),
       'site': site,
       'author': actor.id,
       'note': note,
@@ -250,7 +256,7 @@ extension TradeOperations on Book {
       'پرداخت نباید بیشتر از جمع باشد.',
     );
     require(
-      !sale || paid == doc.total || party.trim().isNotEmpty,
+      !sale || paid == doc.total || snapshot.isNotEmpty,
       'Choose a customer for a sale on credit.',
       'برای فروش نسیه مشتری انتخاب کنید.',
     );
