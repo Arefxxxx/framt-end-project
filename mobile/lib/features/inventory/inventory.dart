@@ -8,6 +8,8 @@ import '../../shared/layout.dart';
 import '../../shared/ledger.dart';
 import '../../shared/period.dart';
 import '../transactions/details.dart';
+import 'warehouses.dart';
+import '../../shared/task_draft.dart';
 
 class InventoryPage extends StatefulWidget {
   final String? initialSite;
@@ -47,7 +49,7 @@ class _InventoryPageState extends State<InventoryPage> {
             supporting: dates.isEmpty ? '—' : c.date(dates.first, short: true),
             title: p.name,
             meta: p.sku,
-            extra: s,
+            extra: b.siteLabel(s),
             status: flags.isEmpty
                 ? p.threshold(s) == null
                     ? c.t('Not monitored', 'بدون حد هشدار')
@@ -98,7 +100,7 @@ class _InventoryPageState extends State<InventoryPage> {
         if (can)
           addAction(
             c.t('Receive stock', 'دریافت کالا'),
-            () => openEditor(c, StockEditor(site: site.isEmpty ? null : site)),
+            () => openStockTask(c, site: site.isEmpty ? null : site),
           ),
       ],
       children: [
@@ -110,13 +112,13 @@ class _InventoryPageState extends State<InventoryPage> {
               onPressed: () async {
                 final s = await choose(c, c.t('Location', 'انبار'), {
                   '': c.t('All warehouses', 'همهٔ انبارها'),
-                  for (final s in b.sites) s: s,
+                  ...b.siteOptions,
                 });
                 if (s != null) setState(() => site = s);
               },
               icon: const Icon(Icons.warehouse_outlined, size: 18),
               label: Text(
-                site.isEmpty ? c.t('All warehouses', 'همهٔ انبارها') : site,
+                site.isEmpty ? c.t('All warehouses', 'همهٔ انبارها') : b.siteLabel(site),
               ),
             ),
             for (final v in ['all', 'low', 'expiring', 'expired'])
@@ -148,62 +150,6 @@ String signalType(BuildContext c, String t) => switch (t) {
       _ => c.t('Expiring soon', 'نزدیک انقضا'),
     };
 
-class Warehouses extends StatelessWidget {
-  const Warehouses({super.key});
-  @override
-  Widget build(BuildContext c) {
-    final b = c.book;
-    return Detail(
-      c.t('Locations', 'مکان‌ها'),
-      WorkPage(
-        title: c.t('Warehouses', 'انبارها'),
-        eyebrow: c.t('STOCK / LOCATIONS', 'موجودی / مکان‌ها'),
-        actions: [
-          if (b.actor.role.allows(Ability.stock))
-            addAction(c.t('Add warehouse', 'افزودن انبار'), () async {
-              final name = await askText(c, c.t('Warehouse name', 'نام انبار'));
-              if (name != null && c.mounted)
-                await runLocal(
-                  c,
-                  () => c.desk.edit(Ability.stock, (b) => b.addSite(name)),
-                );
-            }),
-        ],
-        children: [
-          Surface(
-            child: Column(
-              children: [
-                for (final s in b.sites)
-                  ListTile(
-                    leading: const Icon(Icons.warehouse_outlined),
-                    title: Text(s),
-                    subtitle: Text(
-                      c.t(
-                        '${b.balances().where((r) => r.site == s).length} stock lines',
-                        '${c.qty(b.balances().where((r) => r.site == s).length * 1000)} ردیف موجودی',
-                      ),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () =>
-                        openPage(c, Detail(s, InventoryPage(initialSite: s))),
-                  ),
-                if (b.sites.isEmpty)
-                  Empty(
-                    c.t('No locations', 'انبار ثبت نشده'),
-                    c.t(
-                      'Enable stock tracking in settings.',
-                      'مدیریت موجودی را در تنظیمات فعال کنید.',
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class StockDetail extends StatelessWidget {
   final String product, site;
   final bool embedded;
@@ -227,19 +173,19 @@ class StockDetail extends StatelessWidget {
     final can = b.actor.role.allows(Ability.stock),
         qty = b.available(product, site, c.desk.now);
     final body = WorkPage(
-      eyebrow: '${p.sku} / $site',
+      eyebrow: '${p.sku} / ${b.siteLabel(site)}',
       title: p.name,
       actions: [
         if (can)
           addAction(
             c.t('Record movement', 'ثبت گردش'),
-            () => openEditor(c, StockEditor(product: product, site: site)),
+            () => openStockTask(c,product:product,site:site),
           ),
       ],
       children: [
         Surface(
           child: Facts({
-            c.t('Warehouse', 'انبار'): site,
+            c.t('Warehouse', 'انبار'): b.siteLabel(site),
             c.t('On hand', 'موجودی فیزیکی'):
                 '${c.qty(sum(lots.map((r) => r.qty)))} ${p.unit}',
             c.t('Available now', 'قابل فروش'): '${c.qty(qty)} ${p.unit}',
@@ -307,7 +253,7 @@ class StockDetail extends StatelessWidget {
         ],
       ],
     );
-    return embedded ? body : Detail(site, body);
+    return embedded ? body : Detail(b.siteLabel(site), body);
   }
 }
 
@@ -393,7 +339,7 @@ class _MovementListState extends State<MovementList> {
                 supporting: m.reason,
                 title: b.item(m.item).name,
                 meta: '${m.ref} · ${c.date(m.date, short: true)}',
-                extra: m.site,
+                extra: m.postedSite,
                 status: c.flowName(m.flow),
                 value:
                     '${m.qty > 0 ? '+' : ''}${c.qty(m.qty)} ${b.item(m.item).unit}',
@@ -450,7 +396,7 @@ class MovementDetail extends StatelessWidget {
                     note: c.flowName(m.flow),
                   ),
                   Facts({
-                    c.t('Location', 'انبار'): m.site,
+                    c.t('Location', 'انبار'): m.postedSite,
                     c.t('Quantity change', 'تغییر موجودی'):
                         '${c.qty(m.qty)} ${c.book.item(m.item).unit}',
                     c.t('Before → after', 'قبل ← بعد'):
@@ -472,194 +418,103 @@ class MovementDetail extends StatelessWidget {
   }
 }
 
+Future<void> openStockTask(BuildContext c, {String? site, String? product, String mode = 'receive'}) async {
+  final ref = await openDraftTask(c, 'movement', Ability.stock, (draft) =>
+      StockEditor(site:site, product:product, initialMode:mode, saved:draft));
+  if (ref is String && c.mounted) await openPage(c, MovementDetail(ref));
+}
+
 class StockEditor extends StatefulWidget {
   final String? product, site;
-  const StockEditor({super.key, this.product, this.site});
+  final String initialMode;
+  final Json? saved;
+  const StockEditor({super.key, this.product, this.site, this.initialMode = 'receive', this.saved});
   @override
   State<StockEditor> createState() => _StockEditorState();
 }
-
 class _StockEditorState extends State<StockEditor> with Inputs<StockEditor> {
-  String mode = 'receive',
-      product = '',
-      site = '',
-      to = '',
-      lot = '',
-      supplier = '';
+  late String mode, product, site, to, lot, supplier, postKey;
+  String? result;
   DateTime? expiry;
-  bool init = false, expiredOk = false;
+  bool init=false, expiredOk=false;
+  int? expected;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (init) return;
-    init = true;
-    final b = context.book;
-    product = widget.product ??
-        b.items
-            .where(
-              (p) =>
-                  p.active && p.physical && b.recipeFor(p.id)?.atSale != true,
-            )
-            .firstOrNull
-            ?.id ??
-        '';
-    site = widget.site ?? b.sites.firstOrNull ?? '';
+    if(init) return;
+    init=true;
+    final b=context.book, j=widget.saved;
+    product=j?['product'] ?? widget.product ?? b.items.where((p)=>p.active && p.physical && b.recipeFor(p.id)?.atSale!=true).firstOrNull?.id ?? '';
+    site=j?['site'] ?? widget.site ?? b.sites.firstOrNull ?? '';
+    mode=j?['mode'] ?? widget.initialMode; to=j?['to'] ?? ''; lot=j?['lot'] ?? '';
+    supplier=j?['partyId'] ?? ''; postKey=j?['operation'] ?? operation;
+    expiry=DateTime.tryParse(j?['expiry']??''); expected=j?['expected'];
+    for(final k in ['qty','cost','incomingLot','why']) field(k,j?[k]??'');
   }
-
+  void changeSource() {
+    lot=''; expiry=null; expiredOk=false; expected=null;
+    field('incomingLot').clear();
+    if (to==site) to='';
+  }
   @override
   Widget build(BuildContext c) {
-    final b = c.book, now = c.desk.now;
-    final products = b.items.where(
-      (p) => p.active && p.physical && b.recipeFor(p.id)?.atSale != true,
-    );
-    final p = products.where((p) => p.id == product).firstOrNull;
-    final incoming = mode == 'receive';
-    final lots = b.eligible(product, site, now, expired: true);
-    final source = lots.where((r) => r.lot == lot).firstOrNull;
-    return EditFrame(
-      fingerprint: (mode, product, site, to, lot, supplier, expiry, expiredOk),
-      title: c.t('Record stock movement', 'ثبت گردش انبار'),
-      subtitle: c.t(
-        'A stock receipt changes quantities, not purchases or payments. Select the supplier to match a future invoice.',
-        'رسید انبار مقدار کالا را تغییر می‌دهد، نه خرید و پرداخت. برای تطبیق با فاکتور بعدی تأمین‌کننده را انتخاب کنید.',
-      ),
-      children: [
-        Pick(
-            c.t('Operation', 'عملیات'),
-            mode,
-            {
-              'receive': c.t('Receive goods', 'دریافت کالا'),
-              'transfer': c.t('Transfer', 'انتقال'),
-              'count': c.t('Physical count', 'شمارش فیزیکی'),
-              'issue': c.t('Issue / write off', 'خروج / ضایعات'),
-            },
-            (v) => setState(() => mode = v)),
-        Pick(
-          c.t('Product', 'کالا'),
-          product,
-          {for (final p in products) p.id: p.name},
-          (v) => setState(() {
-            product = v;
-            lot = '';
-          }),
-        ),
-        Pick(
-          c.t('Warehouse', 'انبار'),
-          site,
-          {for (final s in b.sites) s: s},
-          (v) => setState(() {
-            site = v;
-            lot = '';
-          }),
-        ),
-        if (mode == 'transfer')
-          Pick(
-              c.t('Destination', 'مقصد'),
-              to,
-              {
-                for (final s in b.sites.where((s) => s != site)) s: s,
-              },
-              (v) => setState(() => to = v)),
-        if (incoming)
-          Pick(
-            c.t('Supplier / delivery source', 'تأمین‌کننده / منبع'),
-            supplier,
-            {
-              '': c.t('Standalone / opening stock', 'مستقل / اول دوره'),
-              for (final s
-                  in b.rows('contacts').where((r) => r['supplier'] == true))
-                s['name'] as String: s['name'] as String,
-            },
-            (v) => setState(() => supplier = v),
-          ),
-        if (p?.tracked == true && incoming) ...[
-          Input(c.t('Lot number', 'سری ساخت'), field('lot')),
-          DateField(
-            c.t('Expiry date', 'تاریخ انقضا'),
-            expiry ?? now,
-            (v) => setState(() => expiry = v),
-            future: true,
-          ),
-          if (expiry != null && day(expiry!).isBefore(day(now)))
-            CheckboxListTile(
-              value: expiredOk,
-              onChanged: (v) => setState(() => expiredOk = v ?? false),
-              title: Text(
-                c.t(
-                  'Receive as non-sellable expired stock',
-                  'دریافت به‌عنوان موجودی منقضی و غیرقابل فروش',
-                ),
-              ),
-            ),
-        ],
-        if (p?.tracked == true && !incoming)
-          Pick(
-              c.t('Existing lot', 'سری موجود'),
-              lot,
-              {
-                for (final r in lots) r.lot: '${r.lot} · ${c.qty(r.qty)}',
-              },
-              (v) => setState(() => lot = v)),
-        Input(
-          '${mode == 'count' ? c.t('Actual counted', 'شمارش واقعی') : c.t('Quantity', 'مقدار')} · ${p?.unit ?? ''}',
-          field('qty'),
-          numeric: true,
-          decimals: 3,
-        ),
-        if (incoming)
-          Input(
-            '${c.t('Known unit cost (optional)', 'بهای واحد (اختیاری)')} · ${b.currency}',
-            field('cost'),
-            requiredValue: false,
-            numeric: true,
-            decimals: b.precision,
-          ),
-        Input(
-          c.t('Reason / delivery reference', 'دلیل / شمارهٔ رسید'),
-          field('why'),
-        ),
-        if (!incoming)
-          StatusTag(
-            '${c.t('Current lot balance', 'موجودی فعلی سری')}: ${c.qty(source?.qty ?? 0)}',
-          ),
-      ],
-      saveLabel: c.t('Record movement', 'ثبت گردش'),
-      save: () => c.desk.edit(Ability.stock, (b) {
-        require(
-          p != null,
-          'Add a physical product first.',
-          'ابتدا یک کالا ثبت کنید.',
-        );
-        final qty = number('qty', 3);
-        if (incoming) {
-          require(
-            expiry == null || !day(expiry!).isBefore(day(now)) || expiredOk,
-            'Confirm receipt of expired goods.',
-            'دریافت کالای منقضی را تأیید کنید.',
-          );
-          final cost =
-              text('cost').isEmpty ? null : number('cost', b.precision);
-          require(cost == null || cost >= 0, 'Invalid cost.', 'بهای نامعتبر.');
-          b.receive(
-            product,
-            site,
-            qty,
-            now,
-            lot: text('lot'),
-            expiry: p!.tracked ? expiry : null,
-            cost: cost,
-            supplier: supplier,
-            reason: text('why'),
-          );
-        } else {
-          final src = source ?? Balance(product, site, lot, null);
-          if (mode == 'transfer') {
-            b.transfer(src, to, qty, text('why'), now);
-          } else {
-            b.countOrIssue(src, qty, mode == 'count', text('why'), now);
-          }
+    final b=c.book, now=c.desk.now, incoming=mode=='receive';
+    final products=b.items.where((p)=>p.active && p.physical && b.recipeFor(p.id)?.atSale!=true);
+    final p=products.where((p)=>p.id==product).firstOrNull;
+    final lots=b.eligible(product,site,now,expired:true);
+    final which=incoming && p?.tracked==true ? text('incomingLot') : lot;
+    final source=lots.where((r)=>r.lot==which).firstOrNull;
+    final before=source?.qty??0, q=fixedInput(text('qty'),3);
+    final dest=b.eligible(product,to,now,expired:true).where((r)=>r.lot==which).firstOrNull?.qty??0;
+    final after=q==null ? null : mode=='count' ? q : incoming ? before+q : before-q;
+    final changed=mode=='count' && expected!=null && before!=expected;
+    String quantity(int n)=>'${c.qty(n)} ${p?.unit??''}';
+    return EditFrame(fingerprint:(mode,product,site,to,lot,supplier,expiry,expiredOk,expected),
+      title:c.t('Record stock movement','ثبت گردش انبار'),
+      subtitle:c.t('A movement changes stock, not a bill or payment. Record a delivery against its bill when one already exists.',
+          'گردش، موجودی را تغییر می‌دهد نه فاکتور یا پرداخت. کالای دارای فاکتور را از همان فاکتور دریافت کنید.'),
+      result:()=>result,saveLabel:mode=='transfer'?c.t('Confirm transfer','تأیید انتقال'):c.t('Record movement','ثبت گردش'),
+      saveDraft:()=>c.desk.edit(Ability.stock,(b)=>b.saveTaskDraft('movement',{
+        'operation':postKey,'mode':mode,'site':site,'to':to,'product':product,'lot':lot,'partyId':supplier,
+        'expected':expected??before,'expiry':expiry?.toIso8601String(),for(final k in ['qty','cost','incomingLot','why']) k:text(k)})),
+      children:[Pick(c.t('Operation','عملیات'),mode,{
+        'receive':c.t('Receive goods','دریافت کالا'),'transfer':c.t('Transfer','انتقال'),
+        'count':c.t('Physical count','شمارش فیزیکی'),'issue':c.t('Issue / write off','خروج / ضایعات')},(v)=>setState((){mode=v;expected=null;})),
+        Pick(c.t('Product','کالا'),product,{for(final p in products)p.id:'${p.name} · ${p.sku}'},(v)=>setState((){product=v;changeSource();})),
+        if(products.isEmpty) Text(c.t('Create a physical catalog item before recording stock.', 'پیش از ثبت موجودی یک کالای فیزیکی در فهرست بسازید.')),
+        Pick(mode=='transfer'?c.t('From warehouse','انبار مبدأ'):c.t('Warehouse','انبار'),site,b.siteOptions,(v)=>setState((){site=v;changeSource();})),
+        if(mode=='transfer') ...[Pick(c.t('To warehouse','انبار مقصد'),to,{for(final s in b.sites.where((s)=>s!=site))s:b.siteLabel(s)},(v)=>setState(()=>to=v)),
+          if(b.sites.length<2) TextButton.icon(icon:const Icon(Icons.add_business_outlined),label:Text(c.t('Add a destination warehouse','افزودن انبار مقصد')),
+              onPressed:()async{final key=await editWarehouse(c);if(key!=null && mounted)setState(()=>to=key);})],
+        if(incoming) Pick(c.t('Supplier / delivery source','تأمین‌کننده / منبع'),supplier,{'':c.t('Standalone / opening stock','مستقل / اول دوره'),...b.partyOptions(true)},(v)=>setState(()=>supplier=v)),
+        if(p?.tracked==true && incoming)...[
+          Input(c.t('Lot number','سری ساخت'),field('incomingLot'),changed:(_)=>setState((){})),
+          DateField(c.t('Expiry date','تاریخ انقضا'),expiry,(v)=>setState((){expiry=v;expiredOk=false;}),future:true),
+          if(expiry!=null && day(expiry!).isBefore(day(now))) CheckboxListTile(contentPadding:EdgeInsets.zero,value:expiredOk,
+              onChanged:(v)=>setState(()=>expiredOk=v??false),title:Text(c.t('Receive as non-sellable expired stock','دریافت به‌عنوان موجودی منقضی و غیرقابل فروش')))],
+        if(p?.tracked==true && !incoming) Pick(c.t('Existing lot','سری موجود'),lot,
+            {for(final r in lots)r.lot:'${r.lot} · ${quantity(r.qty)}'},(v)=>setState((){lot=v;expected=null;})),
+        Input('${mode=='count'?c.t('Actual counted','شمارش واقعی'):c.t('Quantity','مقدار')} · ${p?.unit??''}',field('qty'),
+            numeric:true,decimals:3,changed:(_)=>setState((){})),
+        if(incoming) Input('${c.t('Known unit cost (optional)','بهای واحد (اختیاری)')} · ${b.currency}',field('cost'),requiredValue:false,numeric:true,decimals:b.precision),
+        Input(c.t('Reason / delivery reference','دلیل / شمارهٔ رسید'),field('why')),
+        if(changed) OutlinedButton(onPressed:()=>setState(()=>expected=before),child:Text(c.t('Balance changed since draft · review and use ${quantity(before)}', 'موجودی پس از ذخیره تغییر کرد · بررسی و استفاده از ${quantity(before)}'))),
+        if(p!=null) Facts({c.t('Posting date','تاریخ ثبت'):c.date(now),
+          '${mode=='transfer'?c.t('From','از'):c.t('Balance','موجودی')} · ${b.siteLabel(site)}': '${quantity(before)} → ${after==null?'—':quantity(after)}',
+          if(mode=='transfer' && to.isNotEmpty) '${c.t('To','به')} · ${b.siteLabel(to)}':'${quantity(dest)} → ${q==null?'—':quantity(dest+q)}'}),
+      ],save:()=>c.desk.edit(Ability.stock,(b){
+        require(!changed,'Review the changed count balance first.', 'ابتدا موجودی جدید را بررسی کنید.');
+        require(p!=null,'Add a physical product first.','ابتدا یک کالا ثبت کنید.');
+        final n=number('qty',3);
+        if(incoming){
+          require(expiry==null || !day(expiry!).isBefore(day(now)) || expiredOk,'Confirm receipt of expired goods.','دریافت کالای منقضی را تأیید کنید.');
+          final id=b.resolveParty(b.contact(supplier)?.name??'',true,id:supplier);
+          result=b.receive(product,site,n,now,lot:text('incomingLot'),expiry:p!.tracked?expiry:null,cost:text('cost').isEmpty?null:number('cost',b.precision),supplier:b.contact(id)?.name??'',supplierId:id,reason:text('why')).ref;
+        }else{
+          final src=source??Balance(product,site,lot,null);
+          result=mode=='transfer'?b.transfer(src,to,n,text('why'),now):b.countOrIssue(src,n,mode=='count',text('why'),now);
         }
-      }, operation: operation),
-    );
+        b.clearTaskDraft('movement');
+      },operation:postKey));
   }
 }

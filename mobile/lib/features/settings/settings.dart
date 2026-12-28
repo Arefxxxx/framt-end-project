@@ -5,7 +5,7 @@ import '../../shared/forms.dart';
 import '../../shared/period.dart';
 import '../../core/format.dart';
 import '../../shared/layout.dart';
-import '../inventory/inventory.dart';
+import '../inventory/warehouses.dart';
 import 'team.dart';
 
 class SettingsPage extends StatelessWidget {

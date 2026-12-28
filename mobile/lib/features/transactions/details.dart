@@ -301,7 +301,7 @@ class _ReceiptState extends State<ReceiptEditor> with Inputs<ReceiptEditor> {
             Pick(
                 c.t('Receiving warehouse', 'انبار دریافت'),
                 s,
-                {for (final w in b.sites) w: w},
+                b.siteOptions,
                 (v) => setState(() => site = v)),
           Input(
               c.t('Quantity', 'مقدار'),
@@ -311,7 +311,7 @@ class _ReceiptState extends State<ReceiptEditor> with Inputs<ReceiptEditor> {
               decimals: 3),
           if (existing == '' && l != null && b.item(l.item).tracked) ...[
             Input(c.t('Lot', 'سری ساخت'), field('lot')),
-            DateField(c.t('Expiry', 'انقضا'), expiry ?? c.desk.now,
+            DateField(c.t('Expiry', 'انقضا'), expiry,
                 (v) => setState(() => expiry = v),
                 future: true),
             if (expiry != null && day(expiry!).isBefore(day(c.desk.now)))
@@ -408,7 +408,7 @@ class _ReturnState extends State<ReturnEditor> with Inputs<ReturnEditor> {
             Pick(
                 c.t('Return from warehouse', 'انبار برگشت'),
                 site ?? d.site,
-                {for (final s in b.sites) s: s},
+                b.siteOptions,
                 (v) => setState(() => site = v)),
           Input(c.t('Return quantity', 'مقدار مرجوعی'), field('qty'),
               numeric: true, decimals: 3),

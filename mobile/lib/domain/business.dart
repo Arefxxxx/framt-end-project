@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 part 'entities.dart';
+part 'directory.dart';
 part 'inventory.dart';
 part 'trade.dart';
 part 'analytics.dart';
@@ -164,6 +165,11 @@ class Book {
       'drafts': <String, dynamic>{},
     });
   }
+  Json get drafts => data['drafts'] as Json;
+  String _taskKey(String task) => '${actor.id}/$task';
+  Json? taskDraft(String task) => drafts[_taskKey(task)] as Json?;
+  void saveTaskDraft(String task, Json draft) => drafts[_taskKey(task)] = draft;
+  void clearTaskDraft(String task) => drafts.remove(_taskKey(task));
   String get id => data['id'];
   String get name => data['name'];
   String get currency => data['currency'];
@@ -175,7 +181,12 @@ class Book {
   bool get sample => id == 'sample';
   List<String> strings(String key) => List<String>.from(data[key] as List);
   List<Json> rows(String key) => (data[key] as List).cast<Json>();
-  List<String> get sites => strings('sites');
+  List<String> get sites {
+    final active = warehouses.where((w) => w.active).map((w) => w.key).toList();
+    final preferred = data['defaultSite'];
+    if (preferred is String && active.remove(preferred)) active.insert(0, preferred);
+    return active;
+  }
   List<Item> get items => rows('items').map(Item.new).toList();
   List<Move> get moves => rows('moves').map(Move.new).toList();
   List<Doc> get docs => rows('docs').map(Doc.new).toList();
@@ -201,18 +212,9 @@ class Book {
         'Your demo role cannot perform this action.',
         'نقش فعلی اجازهٔ این کار را ندارد.',
       );
-  void addSite(String name) {
-    check(Ability.stock);
-    nameCheck(name);
-    require(
-      !sites.any((s) => normalize(s) == normalize(name)),
-      'This warehouse already exists.',
-      'این انبار وجود دارد.',
-    );
-    (data['sites'] as List).add(name.trim());
-  }
+  void addSite(String name) { saveWarehouse(name: name); }
 
-  void saveItem({
+  String saveItem({
     String? id,
     required String name,
     required String sku,
@@ -281,6 +283,7 @@ class Book {
     } else {
       old.j.addAll(row);
     }
+    return row['id'] as String;
   }
 
   bool referenced(String id) =>
@@ -290,7 +293,7 @@ class Book {
       ((data['alerts'] ?? []) as List).any((r) => r['item'] == id) ||
       (data['drafts'] as Json)
           .values
-          .any((draft) => (draft['lines'] as List).any((l) => l['item'] == id));
+          .any((draft) => ((draft['lines'] as List?) ?? const []).any((l) => l['item'] == id));
   void retire(String id) {
     check(Ability.catalog);
     final p = item(id);
